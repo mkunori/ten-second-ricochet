@@ -6,9 +6,7 @@ using UnityEngine.InputSystem;
 [DisallowMultipleComponent]
 public sealed class RicochetRound : MonoBehaviour
 {
-    private const string BestKey = "Ricochet.BestSurvivalSeconds.v1";
-    private const float ContactGap = 0.001f;
-    private const float ContactRelease = 0.002f;
+    private const string BestKey = "Ricochet.BestSurvivalSeconds.Loops.v1";
 
     [SerializeField] private Camera followCamera;
     [SerializeField] private RicochetEnemy[] enemies;
@@ -36,12 +34,9 @@ public sealed class RicochetRound : MonoBehaviour
     private Vector2 position;
     private Vector2 velocity;
     private Vector2 pendingFlick;
+    private double steerAt;
     private Vector2 firstMove;
     private double accumulator;
-    private double steerAt;
-    private double bonusExpiresAt;
-    private RicochetEnemy bounceSource;
-    private RicochetEnemy contactLock;
     private RicochetState beforePause;
     private bool appFocused = true;
     private bool appPaused;
@@ -63,6 +58,17 @@ public sealed class RicochetRound : MonoBehaviour
         {
             if (!enemy.Advance(Elapsed, step, position, balance) || shots.Count >= 32) continue;
             Vector2 direction = (position - enemy.Position).normalized;
+            Fire(enemy, direction);
+            if (enemy.FanShot && shots.Count <= 30)
+            {
+                Fire(enemy, Quaternion.Euler(0, 0, 19) * direction);
+                Fire(enemy, Quaternion.Euler(0, 0, -19) * direction);
+            }
+        }
+    }
+
+    private void Fire(RicochetEnemy enemy, Vector2 direction)
+    {
             Shot shot = spareShots.Count > 0 ? spareShots.Pop() :
                 new Shot { Sprite = graphics.AddSprite(transform.parent, "Enemy pulse", graphics.Ring, 6) };
             shot.Sprite.transform.localScale = Vector3.one * 0.36f;
@@ -72,7 +78,6 @@ public sealed class RicochetRound : MonoBehaviour
             shot.Velocity = direction * balance.shotSpeed;
             shot.Expires = Elapsed + 2.5;
             shots.Add(shot);
-        }
     }
 
     private void AdvanceShots(Vector2 oldPlayer, double duration)
@@ -105,7 +110,6 @@ public sealed class RicochetRound : MonoBehaviour
         spareShots.Push(shot);
         shots.RemoveAt(index);
     }
-    private bool trailBoosted;
     private int coreTier;
     private int finTier;
     private string growthNotice;
@@ -127,19 +131,15 @@ public sealed class RicochetRound : MonoBehaviour
     internal double Elapsed { get; private set; }
     internal double Best { get; private set; }
     internal int Kills { get; private set; }
-    internal int RicochetKills { get; private set; }
     internal int Area { get; private set; }
     internal int Level { get; private set; }
     internal int Experience { get; private set; }
     internal int RequiredExperience => balance.firstLevelExperience + (Level - 1) * balance.experienceIncreasePerLevel;
-    internal int Attack => balance.startingAttack + (Level - 1) * balance.attackPerLevel + coreTier * balance.coreAttackPerTier;
-    internal int Multiplier => balance.ricochetMultiplier;
-    internal bool HasBonus => bounceSource != null && Elapsed < bonusExpiresAt;
+    internal float ThreadLength => balance.threadLength + (Level - 1) * 0.5f + coreTier * 2f;
     internal string GrowthNotice => Elapsed < growthNoticeUntil ? growthNotice : null;
     internal string AreaNotice => Elapsed < areaNoticeUntil ? $"AREA {Area}" : null;
 
     private float FinBonus => Mathf.Min(finTier * balance.finSteeringPerTier, balance.maximumFinSteering);
-    private int BoostedAttack => (int)Math.Min(int.MaxValue, (long)Attack * Multiplier);
 
     private void Awake()
     {
@@ -148,6 +148,7 @@ public sealed class RicochetRound : MonoBehaviour
         Transform root = new GameObject("Ricochet Runtime").transform;
         root.SetParent(transform.parent, false);
         graphics = new RicochetGraphics(unlitSpriteShader, trailShader, transform, root, balance.playerRadius);
+        thread = new LoopThread(root, graphics.Trail.sharedMaterial);
         field = new RicochetField(balance, graphics, enemyPrefab, enemies, root);
         hud = new RicochetHud(uiFont);
         input = new RicochetInput(inputActions, balance);
@@ -237,7 +238,7 @@ public sealed class RicochetRound : MonoBehaviour
         if (State != RicochetState.Playing)
             return;
 
-        if (sample.Flick != Vector2.zero && Elapsed >= steerAt)
+        if (sample.Flick != Vector2.zero)
             pendingFlick = sample.Flick;
 
         // Own the simulation clock so suspension and resume can discard unsimulated frame time.
@@ -257,11 +258,6 @@ public sealed class RicochetRound : MonoBehaviour
 
         if (State == RicochetState.Playing)
         {
-            if (bounceSource != null && !HasBonus)
-            {
-                bounceSource = null;
-                targetsDirty = true;
-            }
             if (targetsDirty)
                 RefreshTargets();
             graphics.UpdateEffects(Elapsed, position);
@@ -288,117 +284,95 @@ public sealed class RicochetRound : MonoBehaviour
         }
         pendingFlick = Vector2.zero;
 
+        // Split the path at each impact so bullets and the capture thread follow the bank.
+        int impacts = 0;
         while (step > 0 && Remaining > 0)
         {
-            if (contactLock != null)
-            {
-                float release = balance.playerRadius + contactLock.Radius + ContactRelease;
-                if (!contactLock.IsAlive || (position - contactLock.Position).sqrMagnitude > release * release)
-                    contactLock = null;
-            }
-
             double duration = Math.Min(step, Remaining);
-            // Apply growth at the acquisition time, including before another hit in this step.
-            if (rewards.Count > 0)
-                duration = Math.Min(duration, rewards.Peek().CollectAt - Elapsed);
-
-            float speed = velocity.magnitude;
-            Vector2 direction = speed > 0f ? velocity / speed : Vector2.zero;
-            RicochetEnemy enemy = FirstContact(direction, speed * (float)duration, out float distance);
+            Vector2 direction = velocity.normalized;
+            RicochetEnemy enemy = FirstImpact(direction, velocity.magnitude * (float)duration, out float distance);
             if (enemy == null)
             {
-                Vector2 oldPlayer = position;
-                position += velocity * (float)duration;
-                AdvanceClock(duration);
-                AdvanceShots(oldPlayer, duration);
-                step -= duration;
+                Travel(duration);
+                break;
             }
-            else
-            {
-                double travel = Math.Min(duration, (double)distance / speed);
-                Vector2 oldPlayer = position;
-                position += direction * distance;
-                AdvanceClock(travel);
-                AdvanceShots(oldPlayer, travel);
-                step -= travel;
-                if (Remaining > 0)
-                    ResolveContact(enemy);
-            }
-            CollectRewards(false);
-        }
 
-        if (Remaining <= 0)
-            Finish();
+            double travel = Math.Min(duration, distance / velocity.magnitude);
+            Travel(travel);
+            step -= travel;
+            if (Remaining <= 0 || !enemy.IsAlive) continue;
+            Vector2 normal = (position - enemy.Position).normalized;
+            position = enemy.Position + normal * (balance.playerRadius + enemy.Radius + 0.001f);
+            velocity = Vector2.Reflect(velocity, normal);
+            steerAt = Elapsed + balance.steeringLockSeconds;
+            graphics.Burst(position - normal * balance.playerRadius, velocity, Elapsed, true, false);
+            Play(reflectSound, 0.55f);
+            if (++impacts >= 6)
+            {
+                velocity = Vector2.zero;
+                Travel(Math.Min(step, Remaining));
+                break;
+            }
+        }
+        CollectRewards(false);
+        if (Remaining <= 0) Finish();
     }
 
-    private RicochetEnemy FirstContact(Vector2 direction, float range, out float distance)
+    private RicochetEnemy FirstImpact(Vector2 direction, float range, out float distance)
     {
         RicochetEnemy nearest = null;
         distance = range;
-        if (range <= 0f)
-            return null;
-
-        IReadOnlyList<RicochetEnemy> active = field.Enemies;
-        for (int index = 0; index < active.Count; index++)
+        if (range <= 0f) return null;
+        foreach (RicochetEnemy enemy in field.Enemies)
         {
-            RicochetEnemy enemy = active[index];
-            if (!enemy.IsAlive || enemy == contactLock)
-                continue;
+            if (!enemy.IsAlive) continue;
             Vector2 offset = enemy.Position - position;
+            float along = Vector2.Dot(offset, direction);
             float radius = balance.playerRadius + enemy.Radius;
-            float projection = Vector2.Dot(offset, direction);
-            if (projection <= 0f || projection - radius > distance)
-                continue;
-
-            // Sweep the puck center against circles expanded by the puck radius.
-            float discriminant = radius * radius - (offset - direction * projection).sqrMagnitude;
-            if (discriminant < 0f)
-                continue;
-            float entry = Mathf.Max(0f, projection - Mathf.Sqrt(discriminant));
-            if (entry <= distance)
-            {
-                nearest = enemy;
-                distance = entry;
-            }
+            if (along <= 0f || along - radius > distance) continue;
+            float chord = radius * radius - (offset - direction * along).sqrMagnitude;
+            if (chord <= 0f) continue;
+            float entry = Mathf.Max(0f, along - Mathf.Sqrt(chord));
+            if (entry > distance) continue;
+            distance = entry;
+            nearest = enemy;
         }
         return nearest;
     }
 
-    private void ResolveContact(RicochetEnemy enemy)
+    private void Travel(double duration)
     {
-        bool boosted = HasBonus && enemy != bounceSource;
-        if (boosted)
-            bounceSource = null;
-        enemy.TakeHit(boosted ? BoostedAttack : Attack);
-        targetsDirty = true;
-
-        if (!enemy.IsAlive)
+        Vector2 oldPlayer = position;
+        position += velocity * (float)duration;
+        AdvanceClock(duration);
+        AdvanceShots(oldPlayer, duration);
+        if (Remaining > 0 && thread.Advance(position, ThreadLength))
         {
-            Kills++;
-            if (boosted)
-                RicochetKills++;
-            RicochetBalance.EnemyStats stats = balance.Stats(enemy.Kind);
-            float seconds = stats.seconds;
-            if (enemy.Kind == RicochetEnemyKind.Small && Remaining >= balance.highTimeThreshold)
-                seconds *= balance.highTimeSmallRewardScale;
-            if (boosted)
-                seconds += balance.ricochetKillSeconds;
-            Remaining = Math.Min(balance.maximumSeconds, Remaining + seconds);
-            graphics.Burst(enemy.Position, velocity, Elapsed, false, boosted);
-            Play(boosted ? ricochetSound : pierceSound, boosted ? 0.67f : 0.42f);
-            RollReward(enemy, stats);
-            return;
+            int caught = 0;
+            double seconds = 0;
+            foreach (RicochetEnemy enemy in field.Enemies)
+            {
+                if (!enemy.IsAlive || !thread.Contains(enemy.Position)) continue;
+                enemy.TakeHit(enemy.Health);
+                caught++;
+                RicochetBalance.EnemyStats stats = balance.Stats(enemy.Kind);
+                seconds += enemy.Kind == RicochetEnemyKind.Small && Remaining >= balance.highTimeThreshold
+                    ? stats.seconds * balance.highTimeSmallRewardScale : stats.seconds;
+                graphics.Burst(enemy.Position, velocity, Elapsed, false, caught > 1);
+                RollReward(enemy, stats);
+            }
+            if (caught > 0)
+            {
+                Kills += caught;
+                BestCatch = Mathf.Max(BestCatch, caught);
+                double timeBeforeCapture = Remaining;
+                Remaining = Math.Min(balance.maximumSeconds, Remaining + seconds);
+                Play(caught > 1 ? ricochetSound : pierceSound, 0.65f);
+                catchNotice = $"LOOP ×{caught}   +{Remaining - timeBeforeCapture:0.0} s";
+                catchUntil = Elapsed + 1.1;
+            }
+            thread.Reset(position);
         }
-
-        Vector2 normal = (position - enemy.Position).normalized;
-        velocity = Vector2.Reflect(velocity, normal);
-        position = enemy.Position + normal * (balance.playerRadius + enemy.Radius + ContactGap);
-        contactLock = enemy;
-        bounceSource = enemy;
-        bonusExpiresAt = Elapsed + balance.ricochetSeconds;
-        steerAt = Elapsed + balance.steeringLockSeconds;
-        graphics.Burst(position - normal * balance.playerRadius, velocity, Elapsed, true, false);
-        Play(reflectSound, 0.58f);
     }
 
     private void AdvanceClock(double seconds)
@@ -437,7 +411,7 @@ public sealed class RicochetRound : MonoBehaviour
         while (rewards.Count > 0 && (finish || rewards.Peek().CollectAt <= Elapsed + 0.000000001))
         {
             Reward reward = rewards.Dequeue();
-            int attackBefore = Attack;
+
             int levelBefore = Level;
             Experience += reward.Experience;
             while (Experience >= RequiredExperience)
@@ -446,6 +420,7 @@ public sealed class RicochetRound : MonoBehaviour
                 Level++;
             }
 
+            field.SetSizeTier((Level - 1) / Mathf.Max(1, balance.levelsPerShrink));
             bool coreUp = reward.Slot == Equipment.Core && reward.Tier > coreTier;
             float oldFinBonus = FinBonus;
             if (reward.Slot == Equipment.Fin && reward.Tier > finTier)
@@ -455,15 +430,15 @@ public sealed class RicochetRound : MonoBehaviour
                 ShowGrowth($"LEVEL UP   Lv {Level}");
             if (coreUp)
             {
-                int beforeCore = Attack;
+
                 coreTier = reward.Tier;
-                ShowGrowth($"コア更新   攻撃力 {beforeCore} → {Attack}");
+                ShowGrowth($"コア更新   LOOP {ThreadLength:0.#}");
             }
             else if (FinBonus > oldFinBonus)
             {
                 ShowGrowth($"フィン更新   旋回 +{Mathf.RoundToInt(FinBonus * 100f)}%");
             }
-            targetsDirty |= Attack != attackBefore;
+
         }
     }
 
@@ -475,16 +450,8 @@ public sealed class RicochetRound : MonoBehaviour
 
     private void RefreshTargets()
     {
-        bool boosted = HasBonus;
-        RicochetEnemy source = boosted ? bounceSource : null;
-        IReadOnlyList<RicochetEnemy> active = field.Enemies;
-        for (int index = 0; index < active.Count; index++)
-            active[index].Refresh(Attack, BoostedAttack, source);
-        if (trailBoosted != boosted)
-        {
-            graphics.PaintTrail(boosted);
-            trailBoosted = boosted;
-        }
+        foreach (RicochetEnemy enemy in field.Enemies)
+            enemy.Refresh();
         targetsDirty = false;
     }
 
@@ -494,7 +461,7 @@ public sealed class RicochetRound : MonoBehaviour
         State = RicochetState.Results;
         accumulator = 0;
         velocity = Vector2.zero;
-        bounceSource = null;
+
         graphics.Trail.emitting = false;
         RefreshTargets();
         graphics.ClearEffects();
@@ -507,18 +474,28 @@ public sealed class RicochetRound : MonoBehaviour
         }
     }
 
+    private LoopThread thread;
+    private string catchNotice;
+    private double catchUntil;
+    internal string CatchNotice => Elapsed < catchUntil ? catchNotice : null;
+    internal int BestCatch { get; private set; }
+
     private void ResetRound(RicochetState next)
     {
         State = next;
+        BestCatch = 0;
+        catchUntil = 0;
+        thread.Reset(startPosition);
         hitUntil = 0;
         for (int i = shots.Count - 1; i >= 0; i--) ReturnShot(i);
         position = startPosition;
+        steerAt = 0;
         previousPosition = position;
         velocity = pendingFlick = firstMove = Vector2.zero;
-        accumulator = Elapsed = steerAt = bonusExpiresAt = growthNoticeUntil = areaNoticeUntil = 0;
+        accumulator = Elapsed = growthNoticeUntil = areaNoticeUntil = 0;
         Remaining = balance.startingSeconds;
-        bounceSource = contactLock = null;
-        coreTier = finTier = Experience = Kills = RicochetKills = 0;
+
+        coreTier = finTier = Experience = Kills = 0;
         Level = Area = 1;
         rewards.Clear();
         audioSource.Stop();

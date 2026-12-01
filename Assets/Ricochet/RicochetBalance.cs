@@ -32,9 +32,7 @@ public sealed class RicochetBalance : ScriptableObject
     [Min(0.1f)] public float maximumSeconds = 20f;
     [Min(0f)] public float highTimeThreshold = 15f;
     [Range(0f, 1f)] public float highTimeSmallRewardScale = 0.5f;
-    [Min(0f)] public float ricochetKillSeconds = 0.75f;
     [Min(1)] public int startingAttack = 10;
-    [Min(1)] public int ricochetMultiplier = 2;
     [Min(0f)] public float ricochetSeconds = 0.8f;
     [Min(0f)] public float steeringLockSeconds = 0.12f;
     public EnemyStats small = new EnemyStats { health = 8, radius = 0.32f, seconds = 1.5f, experience = 1, experienceChance = 0.8f, equipmentChance = 0.05f };
@@ -42,12 +40,14 @@ public sealed class RicochetBalance : ScriptableObject
     public EnemyStats large = new EnemyStats { health = 32, radius = 0.92f, seconds = 4f, experience = 4, experienceChance = 1f, equipmentChance = 0.35f };
 
     [Header("Field and difficulty")]
-    [Min(6f)] public float encounterSpacing = 7.5f;
+    [Min(6f)] public float encounterSpacing = 7.8f;
+    [Range(0f, 1f)] public float scatteredChance = 0.60f;
+    [Min(2f)] public float scatteredGap = 4.6f;
     [Range(0f, 1f)] public float ricochetRowChance = 1f / 3f;
     [Min(0.1f)] public float smallSpacingSeconds = 0.17f;
     [Min(0.1f)] public float pairSpacingSeconds = 0.27f;
     [Min(0f)] public float firstLargeSeconds = 29f;
-    [Min(1f)] public float secondsPerArea = 60f;
+    [Min(1f)] public float secondsPerArea = 35f;
     [Min(1f)] public float areaHealthMultiplier = 1.25f;
     [Min(1f)] public float refillDelay = 12f;
 
@@ -57,7 +57,11 @@ public sealed class RicochetBalance : ScriptableObject
     [Min(0.1f)] public float shotSpeed = 4.5f;
     [Min(0f)] public float shotPenalty = 1.5f;
 
+    [Min(5f)] public float threadLength = 24f;
+
     [Header("Progression")]
+    [Min(1)] public int levelsPerShrink = 3;
+    [Range(0.7f, 0.99f)] public float shrinkFactor = 0.88f;
     [Min(1)] public int firstLevelExperience = 3;
     [Min(0)] public int experienceIncreasePerLevel = 2;
     [Min(0)] public int attackPerLevel = 2;

@@ -39,7 +39,14 @@ public sealed class RicochetGraphics : IDisposable
         material = new Material(shader);
         trailMaterial = new Material(trailShader);
         EnemyShapes = new[] { Shape(0), Shape(1), Shape(2) };
-        Variants = new[] { Shape(3), Shape(4), Shape(8) };
+        // S travels in a wave, M orbits, T fires straight, X anchors and V fires a fan.
+        Variants = new[] {
+            Letter("01111","11000","11000","01110","00011","00011","11110"),
+            Letter("10001","11011","11111","10101","10001","10001","10001"),
+            Letter("11111","11111","00100","00100","00100","00100","00100"),
+            Letter("10001","11011","01010","00100","01010","11011","10001"),
+            Letter("10001","10001","10001","11011","01010","01110","00100")
+        };
         HitMarks = new[] { CreateMarks(1), CreateMarks(2), CreateMarks(3) };
         Ring = CreateSprite(point => Pixel(255, Edge(point.magnitude, 1f) * (1f - Edge(point.magnitude, 0.82f))));
         particle = EnemyShapes[2];
@@ -193,6 +200,13 @@ public sealed class RicochetGraphics : IDisposable
         Object.Destroy(material);
         Object.Destroy(trailMaterial);
     }
+
+    private Sprite Letter(params string[] rows) => CreateSprite(point =>
+    {
+        int x = Mathf.FloorToInt((point.x + 0.74f) * 5f / 1.48f);
+        int y = Mathf.FloorToInt((0.86f - point.y) * 7f / 1.72f);
+        return Pixel(255, x >= 0 && x < 5 && y >= 0 && y < 7 && rows[y][x] == '1' ? 1f : 0f);
+    });
 
     private Sprite Shape(int type) => CreateSprite(point =>
     {

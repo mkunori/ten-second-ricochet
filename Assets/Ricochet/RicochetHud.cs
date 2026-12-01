@@ -76,23 +76,23 @@ internal sealed class RicochetHud
         float x = landscape ? safe.x + 9f : safe.center.x - width * 0.5f;
         float y = safe.y + 8f;
         Fill(new Rect(x, y, width, 79f), Ink);
-        Fill(new Rect(x, y, 3f, 79f), run.HasBonus ? Color.white : RicochetGraphics.Cyan);
+        Fill(new Rect(x, y, 3f, 79f), RicochetGraphics.Cyan);
         Color timerColor = run.JustHit || run.Remaining <= 3 ? Alert : Color.white;
         Label(new Rect(x + 9f, y, width - 18f, 50f), Countdown(run.Remaining), 40, timerColor);
-        string stats = $"生存 {Seconds(run.Elapsed)}   Lv {run.Level}   XP {run.Experience}/{run.RequiredExperience}   攻撃力 {run.Attack}";
+        string stats = $"生存 {Seconds(run.Elapsed)}   Lv {run.Level}   XP {run.Experience}/{run.RequiredExperience}   LOOP {run.ThreadLength:0}";
         Label(new Rect(x + 6f, y + 48f, width - 12f, 27f), stats, 12, Pale);
         float progress = (float)run.Experience / run.RequiredExperience;
         Fill(new Rect(x + 3f, y + 77f, (width - 3f) * progress, 2f), RicochetGraphics.Cyan);
 
-        string status = run.HasBonus ? $"RICOCHET ×{run.Multiplier}" : $"AREA {run.Area}";
-        float statusWidth = run.HasBonus ? 154f : 88f;
+        string status = run.CatchNotice ?? $"AREA {run.Area}";
+        float statusWidth = run.CatchNotice != null ? 154f : 88f;
         float statusX = landscape ? x + width + 7f : safe.center.x - statusWidth * 0.5f;
         float statusY = landscape ? y : y + 82f;
         Fill(new Rect(statusX, statusY, statusWidth, 24f), Deep);
-        Label(new Rect(statusX, statusY, statusWidth, 24f), status, 13, run.HasBonus ? Color.white : Pale);
+        Label(new Rect(statusX, statusY, statusWidth, 24f), status, 13, Pale);
 
         if (run.State == RicochetState.Ready)
-            Toast(safe, safe.yMax - 55f, "初めての移動で開始  /  WASD  ·  Drag  ·  Flick", Pale);
+            Toast(safe, safe.yMax - 55f, "Circle enemies and cross your trail", Pale);
         else if (!string.IsNullOrEmpty(run.AreaNotice))
             Toast(safe, safe.yMax - 87f, run.AreaNotice, RicochetGraphics.Cyan);
 
@@ -111,7 +111,7 @@ internal sealed class RicochetHud
         if (run.State == RicochetState.Title)
         {
             Label(Row(panel, 25f, 60f), "10 SECOND RICOCHET", 30, Color.white);
-            Label(Row(panel, 91f, 31f), "残り10秒。敵を倒せば、まだ終わらない。", 14, Pale);
+            Label(Row(panel, 91f, 31f), "Circle enemies. Cross your trail to capture.", 14, Pale);
             Label(Row(panel, 128f, 27f), "WASD  /  Drag  /  Flick", 15, RicochetGraphics.Cyan);
             Button(button, "START");
         }
@@ -126,8 +126,9 @@ internal sealed class RicochetHud
             Label(Row(panel, 13f, 25f), "TIME UP   /   生存時間", 14, Pale);
             Label(Row(panel, 39f, 63f), Seconds(run.Elapsed), 47, Color.white);
             Label(Row(panel, 105f, 25f), $"自己ベスト  {Seconds(run.Best)}", 16, RicochetGraphics.Cyan);
-            Label(Row(panel, 143f, 26f), $"撃破 {run.Kills}     反射撃破 {run.RicochetKills}", 15, Pale);
+            Label(Row(panel, 143f, 26f), $"撃破 {run.Kills}", 15, Pale);
             Label(Row(panel, 176f, 26f), $"到達エリア {run.Area}     最終Lv {run.Level}", 15, Pale);
+            Label(Row(panel, 204f, 22f), $"BEST LOOP   {run.BestCatch}", 14, RicochetGraphics.Cyan);
             Button(button, "RETRY  /  R");
         }
     }

@@ -24,9 +24,7 @@ MonoBehaviour:
   maximumSeconds: 20
   highTimeThreshold: 15
   highTimeSmallRewardScale: 0.5
-  ricochetKillSeconds: 0.75
   startingAttack: 10
-  ricochetMultiplier: 2
   ricochetSeconds: 0.8
   steeringLockSeconds: 0.12
   small:
@@ -50,15 +48,20 @@ MonoBehaviour:
     experience: 4
     experienceChance: 1
     equipmentChance: 0.35
-  encounterSpacing: 7.5
+  encounterSpacing: 7.8
+  scatteredChance: 0.60
+  scatteredGap: 4.6
   ricochetRowChance: 0.33333334
   smallSpacingSeconds: 0.17
   pairSpacingSeconds: 0.27
   firstLargeSeconds: 29
-  secondsPerArea: 60
+  secondsPerArea: 35
   areaHealthMultiplier: 1.25
   refillDelay: 12
   firstLevelExperience: 3
+  threadLength: 24
+  levelsPerShrink: 3
+  shrinkFactor: 0.88
   formationRadius: 0.7
   shotInterval: 2.5
   shotSpeed: 4.5
