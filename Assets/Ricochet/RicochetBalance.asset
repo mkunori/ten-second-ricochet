@@ -1,0 +1,71 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 918db8b3b84c48aa85ec6a13648ce414, type: 3}
+  m_Name: RicochetBalance
+  m_EditorClassIdentifier:
+  moveSpeed: 11
+  acceleration: 44
+  deceleration: 24
+  playerRadius: 0.32
+  flickSpeedFraction: 0.84
+  dragDeadZone: 0.023
+  flickTravel: 0.045
+  flickDuration: 0.23
+  startingSeconds: 10
+  maximumSeconds: 20
+  highTimeThreshold: 15
+  highTimeSmallRewardScale: 0.5
+  ricochetKillSeconds: 0.75
+  startingAttack: 10
+  ricochetMultiplier: 2
+  ricochetSeconds: 0.8
+  steeringLockSeconds: 0.12
+  small:
+    health: 8
+    radius: 0.32
+    seconds: 1.5
+    experience: 1
+    experienceChance: 0.8
+    equipmentChance: 0.05
+  medium:
+    health: 18
+    radius: 0.63
+    seconds: 2.5
+    experience: 2
+    experienceChance: 1
+    equipmentChance: 0.15
+  large:
+    health: 32
+    radius: 0.92
+    seconds: 4
+    experience: 4
+    experienceChance: 1
+    equipmentChance: 0.35
+  encounterSpacing: 7.5
+  ricochetRowChance: 0.33333334
+  smallSpacingSeconds: 0.17
+  pairSpacingSeconds: 0.27
+  firstLargeSeconds: 29
+  secondsPerArea: 60
+  areaHealthMultiplier: 1.25
+  refillDelay: 12
+  firstLevelExperience: 3
+  formationRadius: 0.7
+  shotInterval: 2.5
+  shotSpeed: 4.5
+  shotPenalty: 1.5
+  experienceIncreasePerLevel: 2
+  attackPerLevel: 2
+  coreAttackPerTier: 2
+  finSteeringPerTier: 0.12
+  maximumFinSteering: 0.6
+  rewardTravelSeconds: 0.23
