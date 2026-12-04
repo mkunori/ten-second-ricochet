@@ -22,8 +22,8 @@ MonoBehaviour:
   flickDuration: 0.23
   startingSeconds: 10
   maximumSeconds: 20
-  highTimeThreshold: 15
-  highTimeSmallRewardScale: 0.5
+  softCapSeconds: 10
+  softCapFalloffSeconds: 3
   startingAttack: 10
   ricochetSeconds: 0.8
   steeringLockSeconds: 0.12

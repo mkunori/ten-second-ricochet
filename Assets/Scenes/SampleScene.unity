@@ -422,7 +422,7 @@ GameObject:
   - component: {fileID: 1011}
   - component: {fileID: 1012}
   m_Layer: 0
-  m_Name: Small 1
+  m_Name: Opening - Small
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -467,7 +467,7 @@ GameObject:
   - component: {fileID: 1021}
   - component: {fileID: 1022}
   m_Layer: 0
-  m_Name: Small 2
+  m_Name: Opening - Medium
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -481,7 +481,7 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1020}
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 3, y: 0, z: 0}
+  m_LocalPosition: {x: 3.9, y: 0, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -500,7 +500,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 8a099671d4aa432d86d82618f48b3626, type: 3}
   m_Name:
   m_EditorClassIdentifier:
-  kind: 0
+  kind: 1
 --- !u!1 &1030
 GameObject:
   m_ObjectHideFlags: 0
@@ -512,7 +512,7 @@ GameObject:
   - component: {fileID: 1031}
   - component: {fileID: 1032}
   m_Layer: 0
-  m_Name: Small 3
+  m_Name: Shortcut - Inner Small
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -526,7 +526,7 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1030}
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 4.4, y: 0, z: 0}
+  m_LocalPosition: {x: 7.6, y: -1.2, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -557,7 +557,7 @@ GameObject:
   - component: {fileID: 1041}
   - component: {fileID: 1042}
   m_Layer: 0
-  m_Name: Medium 1 (Bounce)
+  m_Name: Shortcut - Bounce Surface
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -571,7 +571,7 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1040}
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 6.671751, y: -0.671751, z: 0}
+  m_LocalPosition: {x: 11.077686, y: -2.863549, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -602,7 +602,7 @@ GameObject:
   - component: {fileID: 1051}
   - component: {fileID: 1052}
   m_Layer: 0
-  m_Name: Medium 2 (Ricochet Target)
+  m_Name: Shortcut - Outer Small
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -616,7 +616,7 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1050}
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 6, y: 3, z: 0}
+  m_LocalPosition: {x: 8.38, y: -1.75, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -635,4 +635,4 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 8a099671d4aa432d86d82618f48b3626, type: 3}
   m_Name:
   m_EditorClassIdentifier:
-  kind: 1
+  kind: 0

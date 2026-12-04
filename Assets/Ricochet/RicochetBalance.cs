@@ -30,8 +30,20 @@ public sealed class RicochetBalance : ScriptableObject
     [Header("Time and combat")]
     [Min(0.1f)] public float startingSeconds = 10f;
     [Min(0.1f)] public float maximumSeconds = 20f;
-    [Min(0f)] public float highTimeThreshold = 15f;
-    [Range(0f, 1f)] public float highTimeSmallRewardScale = 0.5f;
+    [Min(0f)] public float softCapSeconds = 10f;
+    [Min(0.1f)] public float softCapFalloffSeconds = 3f;
+
+    public double RestoredSeconds(double remaining, double reward)
+    {
+        double fullRate = Math.Min(reward, Math.Max(0, softCapSeconds - remaining));
+        double excess = Math.Max(0, remaining - softCapSeconds);
+        double overflowReward = reward - fullRate;
+        double falloff = Math.Max(0.1, softCapFalloffSeconds);
+        // Above the threshold the next unit of reward is worth 1 / (1 + excess / falloff).
+        double resistance = 1 + excess / falloff;
+        double softened = 2 * overflowReward / (resistance + Math.Sqrt(resistance * resistance + 2 * overflowReward / falloff));
+        return Math.Min(fullRate + softened, Math.Max(0, maximumSeconds - remaining));
+    }
     [Min(1)] public int startingAttack = 10;
     [Min(0f)] public float ricochetSeconds = 0.8f;
     [Min(0f)] public float steeringLockSeconds = 0.12f;

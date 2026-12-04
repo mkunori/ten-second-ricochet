@@ -13,6 +13,7 @@ public sealed class RicochetEnemy : MonoBehaviour
     private SpriteRenderer body;
     private SpriteRenderer marks;
     private SpriteRenderer ring;
+    private SpriteRenderer captureRing;
 
     public RicochetEnemyKind Kind => kind;
     public int Health { get; private set; }
@@ -82,6 +83,9 @@ public sealed class RicochetEnemy : MonoBehaviour
         body = graphics.AddSprite(transform, "Body", null, 0);
         marks = graphics.AddSprite(transform, "Hits remaining", null, 1);
         ring = graphics.AddSprite(transform, "Ricochet target", graphics.Ring, 1);
+        captureRing = graphics.AddSprite(transform, "Capture candidate", graphics.CaptureRing, 3);
+        captureRing.color = new Color32(255, 227, 123, 255);
+        captureRing.enabled = false;
         marks.color = new Color32(18, 26, 45, 255);
         ring.color = new Color32(103, 225, 255, 255);
     }
@@ -90,6 +94,7 @@ public sealed class RicochetEnemy : MonoBehaviour
     {
         kind = type;
         mobile = false;
+        SetCapturePreview(false);
         SpawnArea = area;
         FanShot = false;
         marks.color = new Color32(18, 26, 45, 255);
@@ -107,6 +112,7 @@ public sealed class RicochetEnemy : MonoBehaviour
         marks.transform.localPosition = Vector3.down * Radius * 0.86f;
         marks.transform.localScale = Vector3.one * (0.72f * Radius);
         ring.transform.localScale = Vector3.one * (2f * Radius);
+        captureRing.transform.localScale = Vector3.one * (2f * Radius + 0.25f);
         ring.color = new Color(0.6f, 0.73f, 0.85f, 0.18f);
     }
 
@@ -126,4 +132,6 @@ public sealed class RicochetEnemy : MonoBehaviour
         body.color = hits switch { 1 => OneHit, 2 => TwoHits, _ => ThreeHits };
         marks.sprite = graphics.HitMarks[Mathf.Min(hits, 3) - 1];
     }
+
+    public void SetCapturePreview(bool visible) => captureRing.enabled = visible;
 }

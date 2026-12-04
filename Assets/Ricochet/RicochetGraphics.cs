@@ -19,6 +19,7 @@ public sealed class RicochetGraphics : IDisposable
     public Sprite[] EnemyShapes { get; }
     public Sprite[] HitMarks { get; }
     public Sprite Ring { get; }
+    public Sprite CaptureRing { get; }
     public Sprite[] Variants { get; }
     public TrailRenderer Trail { get; }
 
@@ -49,6 +50,7 @@ public sealed class RicochetGraphics : IDisposable
         };
         HitMarks = new[] { CreateMarks(1), CreateMarks(2), CreateMarks(3) };
         Ring = CreateSprite(point => Pixel(255, Edge(point.magnitude, 1f) * (1f - Edge(point.magnitude, 0.82f))));
+        CaptureRing = CreateSprite(point => Pixel(255, Edge(point.magnitude, 0.98f) * (1f - Edge(point.magnitude, 0.91f))));
         particle = EnemyShapes[2];
 
         SpriteRenderer puck = AddSprite(player, "Puck", EnemyShapes[0], 4);

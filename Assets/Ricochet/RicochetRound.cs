@@ -128,6 +128,7 @@ public sealed class RicochetRound : MonoBehaviour
 
     internal RicochetState State { get; private set; }
     internal double Remaining { get; private set; }
+    internal float RemainingFraction => Mathf.Clamp01((float)(Remaining / balance.maximumSeconds));
     internal double Elapsed { get; private set; }
     internal double Best { get; private set; }
     internal int Kills { get; private set; }
@@ -137,7 +138,7 @@ public sealed class RicochetRound : MonoBehaviour
     internal int RequiredExperience => balance.firstLevelExperience + (Level - 1) * balance.experienceIncreasePerLevel;
     internal float ThreadLength => balance.threadLength + (Level - 1) * 0.5f + coreTier * 2f;
     internal string GrowthNotice => Elapsed < growthNoticeUntil ? growthNotice : null;
-    internal string AreaNotice => Elapsed < areaNoticeUntil ? $"AREA {Area}" : null;
+    internal string AreaNotice => Elapsed < areaNoticeUntil ? $"エリア {Area}" : null;
 
     private float FinBonus => Mathf.Min(finTier * balance.finSteeringPerTier, balance.maximumFinSteering);
 
@@ -160,12 +161,21 @@ public sealed class RicochetRound : MonoBehaviour
         ResetRound(RicochetState.Title);
     }
 
-    private void OnEnable() => input?.Enable();
+    private void OnEnable()
+    {
+        input?.Enable();
+        hud?.SetVisible(true);
+    }
 
-    private void OnDisable() => input?.Disable();
+    private void OnDisable()
+    {
+        input?.Disable();
+        hud?.SetVisible(false);
+    }
 
     private void OnDestroy()
     {
+        hud?.Dispose();
         input?.Dispose();
         graphics?.Dispose();
     }
@@ -346,33 +356,56 @@ public sealed class RicochetRound : MonoBehaviour
         position += velocity * (float)duration;
         AdvanceClock(duration);
         AdvanceShots(oldPlayer, duration);
-        if (Remaining > 0 && thread.Advance(position, ThreadLength))
+        ClearPreview();
+        if (Remaining <= 0) return;
+        bool closed = thread.Advance(position, ThreadLength);
+        if (!thread.HasCandidate) return;
+
+        double seconds = 0;
+        foreach (RicochetEnemy enemy in field.Enemies)
         {
-            int caught = 0;
-            double seconds = 0;
-            foreach (RicochetEnemy enemy in field.Enemies)
-            {
-                if (!enemy.IsAlive || !thread.Contains(enemy.Position)) continue;
-                enemy.TakeHit(enemy.Health);
-                caught++;
-                RicochetBalance.EnemyStats stats = balance.Stats(enemy.Kind);
-                seconds += enemy.Kind == RicochetEnemyKind.Small && Remaining >= balance.highTimeThreshold
-                    ? stats.seconds * balance.highTimeSmallRewardScale : stats.seconds;
-                graphics.Burst(enemy.Position, velocity, Elapsed, false, caught > 1);
-                RollReward(enemy, stats);
-            }
-            if (caught > 0)
-            {
-                Kills += caught;
-                BestCatch = Mathf.Max(BestCatch, caught);
-                double timeBeforeCapture = Remaining;
-                Remaining = Math.Min(balance.maximumSeconds, Remaining + seconds);
-                Play(caught > 1 ? ricochetSound : pierceSound, 0.65f);
-                catchNotice = $"LOOP ×{caught}   +{Remaining - timeBeforeCapture:0.0} s";
-                catchUntil = Elapsed + 1.1;
-            }
-            thread.Reset(position);
+            if (!enemy.IsAlive || !thread.Contains(enemy.Position)) continue;
+            candidates.Add(enemy);
+            seconds += balance.Stats(enemy.Kind).seconds;
         }
+        double restoredTime = balance.RestoredSeconds(Remaining, seconds);
+        int caught = candidates.Count;
+        if (!closed)
+        {
+            foreach (RicochetEnemy enemy in candidates)
+                enemy.SetCapturePreview(true);
+            PreviewNotice = $"{caught}体 ／ +{restoredTime:0.0}秒";
+            return;
+        }
+
+        foreach (RicochetEnemy enemy in candidates)
+        {
+            enemy.TakeHit(enemy.Health);
+            graphics.Burst(enemy.Position, velocity, Elapsed, false, caught > 1);
+            RollReward(enemy, balance.Stats(enemy.Kind));
+        }
+        if (caught > 0)
+        {
+            Kills += caught;
+            BestCatch = Mathf.Max(BestCatch, caught);
+            Remaining += restoredTime;
+            Play(caught > 1 ? ricochetSound : pierceSound, 0.65f);
+        }
+        catchNotice = caught > 0 ? $"{caught}体撃破  +{restoredTime:0.0}秒" : "空振り";
+        catchUntil = Elapsed + 1.1;
+        ClearPreview();
+        thread.Reset(position);
+    }
+
+    private readonly List<RicochetEnemy> candidates = new List<RicochetEnemy>();
+    internal string PreviewNotice { get; private set; }
+
+    private void ClearPreview()
+    {
+        foreach (RicochetEnemy enemy in candidates)
+            enemy.SetCapturePreview(false);
+        candidates.Clear();
+        PreviewNotice = null;
     }
 
     private void AdvanceClock(double seconds)
@@ -427,12 +460,12 @@ public sealed class RicochetRound : MonoBehaviour
                 finTier = Mathf.Min(reward.Tier, Mathf.CeilToInt(balance.maximumFinSteering / Mathf.Max(0.001f, balance.finSteeringPerTier)));
 
             if (Level > levelBefore)
-                ShowGrowth($"LEVEL UP   Lv {Level}");
+                ShowGrowth($"レベルアップ  Lv {Level}");
             if (coreUp)
             {
 
                 coreTier = reward.Tier;
-                ShowGrowth($"コア更新   LOOP {ThreadLength:0.#}");
+                ShowGrowth("コア更新");
             }
             else if (FinBonus > oldFinBonus)
             {
@@ -483,6 +516,7 @@ public sealed class RicochetRound : MonoBehaviour
     private void ResetRound(RicochetState next)
     {
         State = next;
+        ClearPreview();
         BestCatch = 0;
         catchUntil = 0;
         thread.Reset(startPosition);
@@ -529,9 +563,9 @@ public sealed class RicochetRound : MonoBehaviour
             ? Vector2.Lerp(previousPosition, position, (float)(accumulator / Time.fixedDeltaTime))
             : position;
         PlacePlayer(visible, HalfView());
+        hud?.Draw(this);
     }
 
     private void Play(AudioClip clip, float volume) => audioSource.PlayOneShot(clip, volume);
 
-    private void OnGUI() => hud?.Draw(this);
 }
