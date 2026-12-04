@@ -9,6 +9,14 @@ internal sealed class RicochetField
         { RicochetEnemyKind.Small, RicochetEnemyKind.Medium };
     private static readonly RicochetEnemyKind[] ScatteredLarge =
         { RicochetEnemyKind.Small, RicochetEnemyKind.Large };
+    private static readonly RicochetEnemyKind[] LinkPair =
+        { RicochetEnemyKind.Small, RicochetEnemyKind.Small };
+    private static readonly RicochetEnemyKind[] BaitGroup =
+        { RicochetEnemyKind.Medium, RicochetEnemyKind.Small, RicochetEnemyKind.Small, RicochetEnemyKind.Small, RicochetEnemyKind.Small };
+    private static readonly RicochetEnemyKind[] DoubleArc =
+        { RicochetEnemyKind.Small, RicochetEnemyKind.Small, RicochetEnemyKind.Small };
+    private static readonly RicochetEnemyKind[] Crossfire =
+        { RicochetEnemyKind.Small, RicochetEnemyKind.Small, RicochetEnemyKind.Small, RicochetEnemyKind.Large };
     private static readonly RicochetEnemyKind[] SmallRow =
         { RicochetEnemyKind.Small, RicochetEnemyKind.Small, RicochetEnemyKind.Small };
     private static readonly RicochetEnemyKind[] MediumPair =
@@ -29,7 +37,6 @@ internal sealed class RicochetField
         { RicochetEnemyKind.Medium, RicochetEnemyKind.Medium, RicochetEnemyKind.Medium, RicochetEnemyKind.Medium };
     private static readonly RicochetEnemyKind[] Chevron =
         { RicochetEnemyKind.Small, RicochetEnemyKind.Small, RicochetEnemyKind.Medium, RicochetEnemyKind.Small, RicochetEnemyKind.Small };
-    private readonly System.Random seeds = new System.Random();
     private uint runSeed;
     private int spawnAttack;
     private int sizeTier;
@@ -78,12 +85,12 @@ internal sealed class RicochetField
 
     public IReadOnlyList<RicochetEnemy> Enemies => enemies;
 
-    public void Reset(Vector2 player, Vector2 view)
+    public void Reset(Vector2 player, Vector2 view, int seed, int startArea)
     {
         foreach (Encounter giant in giants) Recycle(giant);
         giants.Clear();
         sizeTier = giantTier = 0;
-        runSeed = (uint)seeds.Next();
+        runSeed = unchecked((uint)seed);
         spawnAttack = balance.startingAttack;
         foreach (Encounter encounter in encounters.Values)
             Recycle(encounter);
@@ -91,7 +98,7 @@ internal sealed class RicochetField
         if (firstLarge != null)
             Recycle(firstLarge);
         firstLarge = null;
-        introducedLarge = false;
+        introducedLarge = startArea > 1;
         nextStreamAt = 0;
         enemies.Clear();
         foreach (RicochetEnemy enemy in opening)
@@ -99,7 +106,17 @@ internal sealed class RicochetField
             enemy.Spawn(enemy.Kind, 1, balance);
             enemies.Add(enemy);
         }
-        Stream(player, Vector2.right, view, 0, 1, true);
+        SeedIntroEncounter(new Vector2Int(2, 0), LinkPair);
+        SeedIntroEncounter(new Vector2Int(3, 0), BaitGroup);
+        Stream(player, Vector2.right, view, 0, startArea, true);
+    }
+
+    private void SeedIntroEncounter(Vector2Int key, RicochetEnemyKind[] pattern)
+    {
+        Vector2 center = (Vector2)key * balance.encounterSpacing;
+        uint hash = Hash(key);
+        Layout(center, (hash & 3) * 45f, false, pattern);
+        encounters.Add(key, Spawn(center, pattern, 0, 1));
     }
 
     public bool Stream(Vector2 player, Vector2 velocity, Vector2 view, double elapsed, int area, bool seed = false, int attack = 0)
@@ -199,12 +216,33 @@ internal sealed class RicochetField
                 {
                     pattern = Chevron;
                 }
+                if ((y == 0 && x == 2) || densityRoll >= 0.91f && densityRoll < 0.97f)
+                    pattern = LinkPair;
+                if ((y == 0 && x == 3) || densityRoll >= 0.97f)
+                    pattern = BaitGroup;
+                pattern = SelectLateRoute(pattern, hash, area);
                 Layout(center, (hash >> 8 & 7) * 45f, (hash & 128) != 0, pattern);
                 if (CanPlace(player, view, pattern, seed))
                     encounters.Add(key, Spawn(center, pattern, elapsed, area));
             }
         }
         return true;
+    }
+
+    private RicochetEnemyKind[] SelectLateRoute(RicochetEnemyKind[] pattern, uint hash, int area)
+    {
+        if (area < 3 || pattern == LinkPair || pattern == BaitGroup || pattern == LargeGroup)
+            return pattern;
+
+        float roll = ((hash >> 5) & 1023) / 1024f;
+        if (roll < balance.simpleRouteChance)
+            return pattern.Length == 2 ? ScatteredSmall : SmallRow;
+        float progression = Mathf.Clamp01((area - 2f) / Mathf.Max(1, balance.fullRouteVarietyArea - 2));
+        if (roll >= balance.simpleRouteChance + (1f - balance.simpleRouteChance) * balance.lateRouteChance * progression)
+            return pattern;
+        if (introducedLarge && pattern.Length >= Crossfire.Length && (hash & 16) != 0)
+            return Crossfire;
+        return pattern.Length >= DoubleArc.Length ? DoubleArc : pattern;
     }
 
     private void IntroduceLarge(Vector2 player, Vector2 velocity, Vector2 view, double elapsed, int area)
@@ -229,9 +267,30 @@ internal sealed class RicochetField
 
     private void Layout(Vector2 center, float degrees, bool flip, RicochetEnemyKind[] pattern)
     {
-        if (pattern == ScatteredSmall || pattern == ScatteredMedium || pattern == ScatteredLarge)
+        if (pattern == DoubleArc)
         {
-            Vector2 offset = new Vector2(balance.scatteredGap * 0.5f, 0f);
+            points[0] = new Vector2(-0.75f, -0.45f);
+            points[1] = new Vector2(0.75f, -0.45f);
+            points[2] = new Vector2(0.35f, 2.45f);
+        }
+        else if (pattern == Crossfire)
+        {
+            points[0] = new Vector2(-2.2f, -0.7f);
+            points[1] = new Vector2(-0.65f, -0.55f);
+            points[2] = new Vector2(1.1f, -0.35f);
+            points[3] = new Vector2(1.9f, 2.55f);
+        }
+        else if (pattern == BaitGroup)
+        {
+            points[0] = Vector2.zero;
+            points[1] = new Vector2(2.9f, 0.45f);
+            points[2] = new Vector2(-2.9f, -0.45f);
+            points[3] = new Vector2(0.5f, 3f);
+            points[4] = new Vector2(-0.5f, -3f);
+        }
+        else if (pattern == LinkPair || pattern == ScatteredSmall || pattern == ScatteredMedium || pattern == ScatteredLarge)
+        {
+            Vector2 offset = new Vector2((pattern == LinkPair ? balance.linkSpacing : balance.scatteredGap) * 0.5f, 0f);
             points[0] = -offset;
             points[1] = offset;
         }
@@ -320,12 +379,22 @@ internal sealed class RicochetField
             enemy.transform.position = points[index];
             enemy.Spawn(pattern[index], area, balance);
             enemy.SetRadius(SpawnRadius(pattern[index], pattern == Giant));
-            enemy.SetFormation(center, elapsed);
+            enemy.SetFormation(center, elapsed,
+                pattern == BaitGroup || pattern == ScatteredSmall || pattern == ScatteredMedium ||
+                pattern == ScatteredLarge || pattern == DoubleArc || pattern == Crossfire);
             if (pattern == Relay)
                 enemy.SetRelay(spawnAttack, index == pattern.Length - 1);
             encounter.Enemies[index] = enemy;
             enemies.Add(enemy);
         }
+        if (pattern == LinkPair)
+        {
+            encounter.Enemies[0].SetSpecial('L', elapsed, encounter.Enemies[1], true);
+            encounter.Enemies[1].SetSpecial('L', elapsed, encounter.Enemies[0]);
+            encounter.Enemies[0].UpdateLink();
+        }
+        else if (pattern == BaitGroup)
+            encounter.Enemies[0].SetSpecial('B', elapsed);
         return encounter;
     }
 
@@ -333,6 +402,7 @@ internal sealed class RicochetField
     {
         foreach (RicochetEnemy enemy in encounter.Enemies)
         {
+            enemy.Detach();
             enemy.gameObject.SetActive(false);
             enemies.Remove(enemy);
             pool.Push(enemy);

@@ -20,6 +20,7 @@ internal sealed class RicochetHud
     private int panelCount;
     private int renderOrder;
     private float scale;
+    private LoopDiagram diagram;
 
     public RicochetHud(Font font)
     {
@@ -52,20 +53,23 @@ internal sealed class RicochetHud
         public Rect Panel(RicochetState state)
         {
             float width = Mathf.Min(420f, Safe.width - 28f);
-            float height = state == RicochetState.Results ? 300f : state == RicochetState.Paused ? 178f : 246f;
+            float height = state == RicochetState.Results ? 402f : state == RicochetState.Paused ? 178f : 246f;
             return new Rect(Safe.center.x - width * 0.5f, Safe.center.y - height * 0.5f, width, height);
         }
 
-        public Rect Button(Rect panel) => new Rect(panel.center.x - 110f, panel.yMax - 68f, 220f, 48f);
+        public Rect Button(Rect panel, bool alternate = false) => new Rect(panel.center.x - 125f,
+            panel.yMax - (alternate ? 113f : 58f), 250f, 48f);
     }
 
-    public Rect? ButtonPixels(RicochetState state)
+    public Rect? ButtonPixels(RicochetState state, bool alternate = false)
     {
         if (state == RicochetState.Playing || state == RicochetState.Ready)
             return null;
+        if (alternate && state != RicochetState.Results)
+            return null;
 
         Layout layout = new Layout(Screen.safeArea);
-        Rect logical = layout.Button(layout.Panel(state));
+        Rect logical = layout.Button(layout.Panel(state), alternate);
         return new Rect(logical.x * layout.Scale, Screen.height - logical.yMax * layout.Scale,
             logical.width * layout.Scale, logical.height * layout.Scale);
     }
@@ -75,6 +79,8 @@ internal sealed class RicochetHud
         Layout layout = new Layout(Screen.safeArea);
         scale = layout.Scale;
         labelCount = panelCount = renderOrder = 0;
+        if (diagram != null && (run.State != RicochetState.Results || run.BestLoop == null))
+            diagram.enabled = false;
 
         if (run.State == RicochetState.Ready || run.State == RicochetState.Playing)
             DrawPlaying(run, layout.Safe);
@@ -97,7 +103,7 @@ internal sealed class RicochetHud
         float y = safe.y + 15f;
         const float panelHeight = 24f;
         Fill(new Rect(x, y, width, panelHeight), Ink);
-        string stats = $"生存時間 {Seconds(run.Elapsed)}  Lv {run.Level}";
+        string stats = run.PracticeRun ? $"調整用 ／ エリア {run.Area}" : $"生存時間 {Seconds(run.Elapsed)}  Lv {run.Level}";
         Label(new Rect(x, y, width, panelHeight), stats, 12, Pale);
 
         string status = run.PreviewNotice ?? run.CatchNotice ?? $"エリア {run.Area}";
@@ -153,13 +159,36 @@ internal sealed class RicochetHud
         }
         else
         {
-            Label(Row(panel, 13f, 25f), "時間切れ ／ 生存時間", 14, Pale);
-            Label(Row(panel, 39f, 63f), Seconds(run.Elapsed), 47, Color.white);
-            Label(Row(panel, 105f, 25f), $"自己ベスト  {Seconds(run.Best)}", 16, RicochetGraphics.Cyan);
-            Label(Row(panel, 143f, 26f), $"撃破 {run.Kills}", 15, Pale);
-            Label(Row(panel, 176f, 26f), $"到達エリア {run.Area}     最終Lv {run.Level}", 15, Pale);
-            Label(Row(panel, 204f, 22f), $"一度に囲んだ最多数 {run.BestCatch}体", 14, RicochetGraphics.Cyan);
-            Button(button, "もう一度 ／ R");
+            Label(Row(panel, 8f, 23f), run.PracticeRun ? "調整用 ／ 生存時間" : "時間切れ ／ 生存時間", 14, Pale);
+            Label(Row(panel, 29f, 43f), Seconds(run.Elapsed), 34, Color.white);
+            Label(Row(panel, 70f, 19f), $"自己ベスト {Seconds(run.Best)} ／ 撃破 {run.Kills}体", 13, Pale);
+            Label(Row(panel, 88f, 18f), $"エリア {run.Area} ／ Lv {run.Level}", 12, Pale);
+            Label(Row(panel, 107f, 23f), "今回のベストループ", 17, RicochetGraphics.Cyan);
+            LoopCapture best = run.BestLoop;
+            Rect map = new Rect(panel.x + 16f, panel.y + 132f, panel.width - 32f, 87f);
+            Fill(map, Deep);
+            if (best == null)
+                Label(map, "記録なし", 14, Pale);
+            else
+                DrawDiagram(best, map);
+            Label(Row(panel, 224f, 23f), best == null ? "0点" :
+                $"{best.Score}点 ／ {best.Targets.Length}体 ／ {best.Varieties}種類 ／ LINK {best.Links}", 15, Color.white);
+            Label(Row(panel, 250f, 23f), $"歴代ベスト {run.AllTimeLoop}点", 14, Pale);
+            Button(layout.Button(panel, true), "新しい配置で遊ぶ");
+            Button(button, "同じ配置で再挑戦 ／ R");
+        }
+    }
+
+    private void DrawDiagram(LoopCapture capture, Rect map)
+    {
+        if (diagram == null) diagram = CreateGraphic<LoopDiagram>("Best loop outline");
+        diagram.SetCapture(capture);
+        Place(diagram, map);
+        foreach (LoopCapture.Target target in capture.Targets)
+        {
+            Vector2 point = diagram.Map(target.Position, map.size);
+            Label(new Rect(map.center.x + point.x - 8f, map.center.y - point.y - 9f, 16f, 18f),
+                target.Letter.ToString(), 12, Color.white);
         }
     }
 

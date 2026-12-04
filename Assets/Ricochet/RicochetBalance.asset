@@ -24,6 +24,13 @@ MonoBehaviour:
   maximumSeconds: 20
   softCapSeconds: 10
   softCapFalloffSeconds: 3
+  capturePoints: 100
+  varietyPoints: 50
+  linkPoints: 200
+  linkSpacing: 3.4
+  baitRadius: 5
+  baitPeriod: 5
+  baitSpeed: 3.2
   startingAttack: 10
   ricochetSeconds: 0.8
   steeringLockSeconds: 0.12
@@ -56,6 +63,28 @@ MonoBehaviour:
   pairSpacingSeconds: 0.27
   firstLargeSeconds: 29
   secondsPerArea: 35
+  difficultyCurve:
+  - area: 3
+    speed: 1.06
+    recovery: 0.95
+  - area: 4
+    speed: 1.12
+    recovery: 0.88
+  - area: 5
+    speed: 1.18
+    recovery: 0.8
+  - area: 7
+    speed: 1.26
+    recovery: 0.68
+  - area: 9
+    speed: 1.3
+    recovery: 0.58
+  maximumSpeedMultiplier: 1.3
+  lateRecoveryDropPerArea: 0.02
+  minimumRecoveryMultiplier: 0.5
+  lateRouteChance: 0.55
+  fullRouteVarietyArea: 9
+  simpleRouteChance: 0.18
   areaHealthMultiplier: 1.25
   refillDelay: 12
   firstLevelExperience: 3

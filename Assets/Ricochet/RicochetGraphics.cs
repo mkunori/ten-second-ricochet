@@ -46,7 +46,9 @@ public sealed class RicochetGraphics : IDisposable
             Letter("10001","11011","11111","10101","10001","10001","10001"),
             Letter("11111","11111","00100","00100","00100","00100","00100"),
             Letter("10001","11011","01010","00100","01010","11011","10001"),
-            Letter("10001","10001","10001","11011","01010","01110","00100")
+            Letter("10001","10001","10001","11011","01010","01110","00100"),
+            Letter("11000","11000","11000","11000","11000","11000","11111"),
+            Letter("11110","11011","11011","11110","11011","11011","11110")
         };
         HitMarks = new[] { CreateMarks(1), CreateMarks(2), CreateMarks(3) };
         Ring = CreateSprite(point => Pixel(255, Edge(point.magnitude, 1f) * (1f - Edge(point.magnitude, 0.82f))));
@@ -88,6 +90,8 @@ public sealed class RicochetGraphics : IDisposable
         renderer.sortingOrder = order;
         return renderer;
     }
+
+    internal Sprite LetterSprite(char letter) => Variants["SMTXVLB".IndexOf(letter)];
 
     public void PaintTrail(bool boosted)
     {
@@ -131,15 +135,36 @@ public sealed class RicochetGraphics : IDisposable
         AddEffect(from, Vector2.zero, color, time, duration, hasEquipment ? 0.28f : 0.20f, true);
     }
 
-    private void AddEffect(Vector2 origin, Vector2 drift, Color color, double time, float duration, float size, bool attract)
+    internal void CapturedLetter(char letter, Vector2 origin, float radius, double time)
+    {
+        AddEffect(origin, Vector2.up * 0.33f, Cyan, time, 0.27f, radius * 2.2f, false, LetterSprite(letter));
+        AddEffect(origin, new Vector2(-0.5f, 0.32f), Cyan, time, 0.2f, 0.11f, false);
+        AddEffect(origin, new Vector2(0.52f, 0.2f), Cyan, time, 0.2f, 0.11f, false);
+    }
+
+    internal void Unlink(Vector2 first, Vector2 second, double time)
+    {
+        Vector2 axis = (second - first).normalized;
+        for (int i = 0; i < 7; i++)
+        {
+            float t = (i + 1f) / 8f;
+            Vector2 origin = Vector2.Lerp(first, second, t);
+            Vector2 drift = axis * ((t - 0.5f) * 1.6f);
+            AddEffect(origin, drift, new Color32(249, 194, 255, 255),
+                time + Mathf.Min(t, 1f - t) * 0.22f, 0.25f, 0.14f, false);
+        }
+    }
+
+    private void AddEffect(Vector2 origin, Vector2 drift, Color color, double time, float duration, float size, bool attract, Sprite image = null)
     {
         if (effects.Count >= 72)
             return;
         SpriteRenderer sprite = effectPool.Count > 0 ? effectPool.Pop() : AddSprite(effectsRoot, "Fragment", particle, 3);
+        sprite.sprite = image != null ? image : particle;
         sprite.transform.position = origin;
         sprite.transform.localScale = Vector3.one * size;
         sprite.color = color;
-        sprite.gameObject.SetActive(true);
+        sprite.gameObject.SetActive(false);
         effects.Add(new Effect
         {
             Sprite = sprite, Origin = origin, Drift = drift, Color = color, Size = size,
@@ -153,6 +178,7 @@ public sealed class RicochetGraphics : IDisposable
         {
             Effect effect = effects[index];
             float t = (float)((time - effect.Start) / effect.Duration);
+            if (t < 0f) continue;
             if (t >= 1f)
             {
                 ReturnEffect(index);
@@ -165,6 +191,7 @@ public sealed class RicochetGraphics : IDisposable
             Color color = effect.Color;
             color.a = effect.Attract ? 1f : 1f - t;
             effect.Sprite.color = color;
+            effect.Sprite.gameObject.SetActive(true);
         }
     }
 

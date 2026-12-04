@@ -7,6 +7,21 @@ public enum RicochetEnemyKind { Small, Medium, Large }
 public sealed class RicochetBalance : ScriptableObject
 {
     [Serializable]
+    public struct DifficultyPoint
+    {
+        [Min(2)] public int area;
+        [Min(0.1f)] public float speed;
+        [Range(0f, 1f)] public float recovery;
+
+        public DifficultyPoint(int area, float speed, float recovery)
+        {
+            this.area = area;
+            this.speed = speed;
+            this.recovery = recovery;
+        }
+    }
+
+    [Serializable]
     public struct EnemyStats
     {
         [Min(1)] public int health;
@@ -32,6 +47,13 @@ public sealed class RicochetBalance : ScriptableObject
     [Min(0.1f)] public float maximumSeconds = 20f;
     [Min(0f)] public float softCapSeconds = 10f;
     [Min(0.1f)] public float softCapFalloffSeconds = 3f;
+    [Min(0)] public int capturePoints = 100;
+    [Min(0)] public int varietyPoints = 50;
+    [Min(0)] public int linkPoints = 200;
+    [Min(2f)] public float linkSpacing = 3.4f;
+    [Min(3f)] public float baitRadius = 5f;
+    [Min(3f)] public float baitPeriod = 5f;
+    [Min(0.5f)] public float baitSpeed = 3.2f;
 
     public double RestoredSeconds(double remaining, double reward)
     {
@@ -60,6 +82,21 @@ public sealed class RicochetBalance : ScriptableObject
     [Min(0.1f)] public float pairSpacingSeconds = 0.27f;
     [Min(0f)] public float firstLargeSeconds = 29f;
     [Min(1f)] public float secondsPerArea = 35f;
+    [Header("Survival difficulty")]
+    public DifficultyPoint[] difficultyCurve =
+    {
+        new DifficultyPoint(3, 1.06f, 0.95f),
+        new DifficultyPoint(4, 1.12f, 0.88f),
+        new DifficultyPoint(5, 1.18f, 0.80f),
+        new DifficultyPoint(7, 1.26f, 0.68f),
+        new DifficultyPoint(9, 1.30f, 0.58f)
+    };
+    [Min(1f)] public float maximumSpeedMultiplier = 1.30f;
+    [Range(0f, 1f)] public float lateRecoveryDropPerArea = 0.02f;
+    [Range(0f, 1f)] public float minimumRecoveryMultiplier = 0.50f;
+    [Range(0f, 1f)] public float lateRouteChance = 0.55f;
+    [Min(3)] public int fullRouteVarietyArea = 9;
+    [Range(0f, 1f)] public float simpleRouteChance = 0.18f;
     [Min(1f)] public float areaHealthMultiplier = 1.25f;
     [Min(1f)] public float refillDelay = 12f;
 
@@ -93,5 +130,27 @@ public sealed class RicochetBalance : ScriptableObject
     {
         double value = Stats(kind).health * Math.Pow(areaHealthMultiplier, area - 1);
         return (int)Math.Min(int.MaxValue, Math.Floor(value + 0.5));
+    }
+
+    public Vector2 DifficultyAt(double survivalTime)
+    {
+        double area = 1 + Math.Max(0d, survivalTime) / secondsPerArea;
+        var previous = new DifficultyPoint(2, 1f, 1f);
+        if (area <= previous.area || difficultyCurve == null || difficultyCurve.Length == 0)
+            return Vector2.one;
+
+        foreach (DifficultyPoint point in difficultyCurve)
+        {
+            if (point.area <= previous.area) continue;
+            if (area <= point.area)
+            {
+                float t = (float)((area - previous.area) / (point.area - previous.area));
+                return new Vector2(Mathf.Min(maximumSpeedMultiplier, Mathf.Lerp(previous.speed, point.speed, t)),
+                    Mathf.Lerp(previous.recovery, point.recovery, t));
+            }
+            previous = point;
+        }
+        return new Vector2(Mathf.Min(previous.speed, maximumSpeedMultiplier),
+            Mathf.Max(minimumRecoveryMultiplier, previous.recovery - (float)(area - previous.area) * lateRecoveryDropPerArea));
     }
 }

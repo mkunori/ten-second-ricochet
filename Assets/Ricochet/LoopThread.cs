@@ -7,6 +7,9 @@ internal sealed class LoopThread
     private readonly LineRenderer line;
     private readonly LineRenderer highlight;
     private const float CloseDistance = 0.24f;
+    // Keep the distance between a sampled point and the next movement endpoint within closure tolerance.
+    internal const float MaxTravelSample = 0.15f;
+    private const float SampleSpacing = 0.08f;
     private const float PreviewDistance = 0.95f;
     private float length;
     private int loopStart;
@@ -52,7 +55,7 @@ internal sealed class LoopThread
     {
         Vector2 last = points[points.Count - 1];
         float distance = Vector2.Distance(position, last);
-        if (distance >= 0.12f)
+        if (distance >= SampleSpacing)
         {
             points.Add(position);
             length += distance;
@@ -98,6 +101,15 @@ internal sealed class LoopThread
     }
 
     private static float Cross(Vector2 a, Vector2 b) => a.x * b.y - a.y * b.x;
+
+    public Vector2[] CopyClosedBoundary()
+    {
+        var boundary = new Vector2[points.Count - loopStart + 2];
+        boundary[0] = closure;
+        points.CopyTo(loopStart, boundary, 1, points.Count - loopStart);
+        boundary[boundary.Length - 1] = tip;
+        return boundary;
+    }
 
     public bool Contains(Vector2 point)
     {

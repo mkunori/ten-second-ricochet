@@ -22,7 +22,12 @@ public sealed class RicochetRound : MonoBehaviour
     [SerializeField] private AudioClip areaSound;
 
     private readonly Queue<Reward> rewards = new Queue<Reward>();
-    private readonly System.Random loot = new System.Random();
+    private readonly System.Random seeds = new System.Random();
+    private System.Random loot;
+    private int runSeed;
+    private const string BestLoopKey = "Ricochet.BestLoop.v1";
+    internal LoopCapture BestLoop { get; private set; }
+    internal int AllTimeLoop { get; private set; }
     private RicochetInput input;
     private RicochetGraphics graphics;
     private RicochetField field;
@@ -54,6 +59,8 @@ public sealed class RicochetRound : MonoBehaviour
 
     private void AdvanceEnemies(float step)
     {
+        foreach (RicochetEnemy enemy in field.Enemies)
+            enemy.UpdateBait(Elapsed, balance, field.Enemies);
         foreach (RicochetEnemy enemy in field.Enemies)
         {
             if (!enemy.Advance(Elapsed, step, position, balance) || shots.Count >= 32) continue;
@@ -138,7 +145,20 @@ public sealed class RicochetRound : MonoBehaviour
     internal int RequiredExperience => balance.firstLevelExperience + (Level - 1) * balance.experienceIncreasePerLevel;
     internal float ThreadLength => balance.threadLength + (Level - 1) * 0.5f + coreTier * 2f;
     internal string GrowthNotice => Elapsed < growthNoticeUntil ? growthNotice : null;
-    internal string AreaNotice => Elapsed < areaNoticeUntil ? $"エリア {Area}" : null;
+    internal string AreaNotice => Elapsed >= areaNoticeUntil ? null : Area switch
+    {
+        2 => "エリア 2 ／ ここから徐々に加速",
+        5 => "エリア 5 ／ まとめて囲んで時間を稼ごう",
+        9 => "エリア 9 ／ 早めに曲がろう",
+        _ => $"エリア {Area}"
+    };
+
+#if UNITY_EDITOR
+    [SerializeField, Min(1)] private int previewStartArea = 1;
+#endif
+    private int startArea;
+    private double DifficultyTime => Elapsed + (startArea - 1d) * balance.secondsPerArea;
+    internal bool PracticeRun => startArea > 1;
 
     private float FinBonus => Mathf.Min(finTier * balance.finSteeringPerTier, balance.maximumFinSteering);
 
@@ -150,6 +170,7 @@ public sealed class RicochetRound : MonoBehaviour
         root.SetParent(transform.parent, false);
         graphics = new RicochetGraphics(unlitSpriteShader, trailShader, transform, root, balance.playerRadius);
         thread = new LoopThread(root, graphics.Trail.sharedMaterial);
+        loopFlash = new LoopFlash(root, graphics.Trail.sharedMaterial);
         field = new RicochetField(balance, graphics, enemyPrefab, enemies, root);
         hud = new RicochetHud(uiFont);
         input = new RicochetInput(inputActions, balance);
@@ -157,8 +178,9 @@ public sealed class RicochetRound : MonoBehaviour
         audioSource.playOnAwake = false;
         audioSource.spatialBlend = 0f;
         Best = PlayerPrefs.GetFloat(BestKey, 0f);
+        AllTimeLoop = PlayerPrefs.GetInt(BestLoopKey, 0);
         RicochetBrowserFocus.Initialize();
-        ResetRound(RicochetState.Title);
+        ResetRound(RicochetState.Title, true);
     }
 
     private void OnEnable()
@@ -178,6 +200,7 @@ public sealed class RicochetRound : MonoBehaviour
         hud?.Dispose();
         input?.Dispose();
         graphics?.Dispose();
+        loopFlash?.Dispose();
     }
 
     private void OnApplicationFocus(bool focused)
@@ -223,8 +246,8 @@ public sealed class RicochetRound : MonoBehaviour
 
         bool steer = State == RicochetState.Ready || State == RicochetState.Playing;
         RicochetInput.Sample sample = input.Read(steer, steer || State == RicochetState.Results,
-            hud.ButtonPixels(State), Time.unscaledTime);
-        if (sample.Confirm || sample.Retry)
+            hud.ButtonPixels(State), hud.ButtonPixels(State, true), Time.unscaledTime);
+        if (sample.Confirm || sample.Retry || sample.Alternate)
         {
             if (State == RicochetState.Paused)
             {
@@ -233,7 +256,7 @@ public sealed class RicochetRound : MonoBehaviour
                 input.BlockUntilReleased();
                 return;
             }
-            ResetRound(RicochetState.Ready);
+            ResetRound(RicochetState.Ready, sample.Alternate);
             return;
         }
 
@@ -268,9 +291,12 @@ public sealed class RicochetRound : MonoBehaviour
 
         if (State == RicochetState.Playing)
         {
+            foreach (RicochetEnemy enemy in field.Enemies)
+                enemy.UpdateLink();
             if (targetsDirty)
                 RefreshTargets();
             graphics.UpdateEffects(Elapsed, position);
+            loopFlash.Update(Elapsed);
         }
     }
 
@@ -279,17 +305,18 @@ public sealed class RicochetRound : MonoBehaviour
         AdvanceEnemies((float)step);
         if (Elapsed >= steerAt)
         {
+            float speedLimit = balance.moveSpeed * balance.DifficultyAt(DifficultyTime).x;
             if (pendingFlick != Vector2.zero)
             {
-                float speed = Mathf.Max(velocity.magnitude, balance.moveSpeed * balance.flickSpeedFraction);
-                velocity = pendingFlick * Mathf.Min(speed, balance.moveSpeed);
+                float speed = Mathf.Max(velocity.magnitude, speedLimit * balance.flickSpeedFraction);
+                velocity = pendingFlick * Mathf.Min(speed, speedLimit);
             }
             else
             {
                 float rate = move == Vector2.zero ? balance.deceleration : balance.acceleration;
                 if (move != Vector2.zero)
                     rate *= 1f + FinBonus;
-                velocity = Vector2.MoveTowards(velocity, move * balance.moveSpeed, rate * (float)step);
+                velocity = Vector2.MoveTowards(velocity, move * speedLimit, rate * (float)step);
             }
         }
         pendingFlick = Vector2.zero;
@@ -299,15 +326,19 @@ public sealed class RicochetRound : MonoBehaviour
         while (step > 0 && Remaining > 0)
         {
             double duration = Math.Min(step, Remaining);
+            float speed = velocity.magnitude;
+            if (speed > 0f)
+                duration = Math.Min(duration, LoopThread.MaxTravelSample / (double)speed);
             Vector2 direction = velocity.normalized;
-            RicochetEnemy enemy = FirstImpact(direction, velocity.magnitude * (float)duration, out float distance);
+            RicochetEnemy enemy = FirstImpact(direction, speed * (float)duration, out float distance);
             if (enemy == null)
             {
                 Travel(duration);
-                break;
+                step -= duration;
+                continue;
             }
 
-            double travel = Math.Min(duration, distance / velocity.magnitude);
+            double travel = Math.Min(duration, distance / speed);
             Travel(travel);
             step -= travel;
             if (Remaining <= 0 || !enemy.IsAlive) continue;
@@ -368,7 +399,7 @@ public sealed class RicochetRound : MonoBehaviour
             candidates.Add(enemy);
             seconds += balance.Stats(enemy.Kind).seconds;
         }
-        double restoredTime = balance.RestoredSeconds(Remaining, seconds);
+        double restoredTime = balance.RestoredSeconds(Remaining, seconds * balance.DifficultyAt(DifficultyTime).y);
         int caught = candidates.Count;
         if (!closed)
         {
@@ -378,20 +409,38 @@ public sealed class RicochetRound : MonoBehaviour
             return;
         }
 
-        foreach (RicochetEnemy enemy in candidates)
+        LoopCapture capture = new LoopCapture(thread.CopyClosedBoundary(), candidates, balance);
+        if (caught > 0 && capture.Beats(BestLoop))
+            BestLoop = capture;
+        if (!PracticeRun && capture.Score > AllTimeLoop)
         {
+            AllTimeLoop = capture.Score;
+            PlayerPrefs.SetInt(BestLoopKey, AllTimeLoop);
+            PlayerPrefs.Save();
+        }
+        loopFlash.Show(capture, Elapsed);
+        foreach (RicochetEnemy enemy in candidates)
+            if (enemy.LeadsLink && enemy.Partner != null && candidates.Contains(enemy.Partner))
+                graphics.Unlink(enemy.Position, enemy.Partner.Position, Elapsed);
+
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            RicochetEnemy enemy = candidates[i];
             enemy.TakeHit(enemy.Health);
-            graphics.Burst(enemy.Position, velocity, Elapsed, false, caught > 1);
+            graphics.CapturedLetter(enemy.Letter, enemy.Position, enemy.Radius, Elapsed + Mathf.Min(i, 7) * 0.035);
             RollReward(enemy, balance.Stats(enemy.Kind));
         }
         if (caught > 0)
         {
             Kills += caught;
-            BestCatch = Mathf.Max(BestCatch, caught);
             Remaining += restoredTime;
-            Play(caught > 1 ? ricochetSound : pierceSound, 0.65f);
+            if (Elapsed >= nextCaptureSound)
+            {
+                Play(caught > 1 ? ricochetSound : pierceSound, caught > 1 ? 0.45f : 0.32f);
+                nextCaptureSound = Elapsed + 0.12;
+            }
         }
-        catchNotice = caught > 0 ? $"{caught}体撃破  +{restoredTime:0.0}秒" : "空振り";
+        catchNotice = caught > 0 ? $"{caught}体  +{restoredTime:0.0}秒{(capture.Links > 0 ? " LINK" : "")}" : "空振り";
         catchUntil = Elapsed + 1.1;
         ClearPreview();
         thread.Reset(position);
@@ -412,7 +461,7 @@ public sealed class RicochetRound : MonoBehaviour
     {
         Elapsed += seconds;
         Remaining = Math.Max(0d, Remaining - seconds);
-        int area = 1 + (int)(Elapsed / balance.secondsPerArea);
+        int area = 1 + (int)(DifficultyTime / balance.secondsPerArea);
         if (area > Area)
         {
             Area = area;
@@ -499,7 +548,7 @@ public sealed class RicochetRound : MonoBehaviour
         RefreshTargets();
         graphics.ClearEffects();
         input.BlockUntilReleased();
-        if (Elapsed > Best)
+        if (!PracticeRun && Elapsed > Best)
         {
             Best = Elapsed;
             PlayerPrefs.SetFloat(BestKey, (float)Elapsed);
@@ -508,16 +557,25 @@ public sealed class RicochetRound : MonoBehaviour
     }
 
     private LoopThread thread;
+    private LoopFlash loopFlash;
+    private double nextCaptureSound;
     private string catchNotice;
     private double catchUntil;
     internal string CatchNotice => Elapsed < catchUntil ? catchNotice : null;
-    internal int BestCatch { get; private set; }
 
-    private void ResetRound(RicochetState next)
+    private void ResetRound(RicochetState next, bool newSeed)
     {
+        if (newSeed)
+        {
+            int previous = runSeed;
+            do { runSeed = seeds.Next(); } while (runSeed == previous);
+        }
+        loot = new System.Random(unchecked(runSeed ^ (int)0x9E3779B9));
+        BestLoop = null;
+        nextCaptureSound = 0;
+        loopFlash.Clear();
         State = next;
         ClearPreview();
-        BestCatch = 0;
         catchUntil = 0;
         thread.Reset(startPosition);
         hitUntil = 0;
@@ -530,14 +588,19 @@ public sealed class RicochetRound : MonoBehaviour
         Remaining = balance.startingSeconds;
 
         coreTier = finTier = Experience = Kills = 0;
-        Level = Area = 1;
+        Level = 1;
+        startArea = 1;
+#if UNITY_EDITOR
+        startArea = Mathf.Max(1, previewStartArea);
+#endif
+        Area = startArea;
         rewards.Clear();
         audioSource.Stop();
         graphics.Trail.emitting = false;
         graphics.ClearEffects();
         graphics.SetArea(followCamera, Area);
         Vector2 view = HalfView();
-        field.Reset(position, view);
+        field.Reset(position, view, unchecked(runSeed ^ (int)0x85EBCA6B), startArea);
         RefreshTargets();
         PlacePlayer(position, view);
         graphics.Trail.Clear();

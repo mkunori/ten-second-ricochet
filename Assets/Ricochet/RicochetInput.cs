@@ -15,6 +15,7 @@ internal sealed class RicochetInput
         public Vector2 Flick;
         public bool Confirm;
         public bool Retry;
+        public bool Alternate;
     }
 
     private readonly InputActionMap controls;
@@ -23,7 +24,7 @@ internal sealed class RicochetInput
     private readonly RicochetBalance balance;
     private int? touchId;
     private bool mouseDragging;
-    private bool buttonPress;
+    private int buttonPress;
     private bool blocked = true;
     private float mouseQuietUntil;
     private Vector2 anchor;
@@ -57,7 +58,7 @@ internal sealed class RicochetInput
         CancelPointer();
     }
 
-    public Sample Read(bool playing, bool allowRetry, Rect? button, float now)
+    public Sample Read(bool playing, bool allowRetry, Rect? button, Rect? alternate, float now)
     {
         var touches = Touch.activeTouches;
         Mouse mouse = Mouse.current;
@@ -86,11 +87,11 @@ internal sealed class RicochetInput
         if (touches.Count > 0 || touchId.HasValue)
         {
             mouseDragging = false;
-            ReadTouch(button, ref sample);
+            ReadTouch(button, alternate, ref sample);
         }
         else if (mouse != null && now >= mouseQuietUntil)
         {
-            ReadMouse(mouse, button, ref sample);
+            ReadMouse(mouse, button, alternate, ref sample);
         }
         else
         {
@@ -121,14 +122,14 @@ internal sealed class RicochetInput
         return keyboard.rKey.isPressed || keyboard.enterKey.isPressed || keyboard.numpadEnterKey.isPressed;
     }
 
-    private void ReadTouch(Rect? button, ref Sample sample)
+    private void ReadTouch(Rect? button, Rect? alternate, ref Sample sample)
     {
         foreach (Touch touch in Touch.activeTouches)
         {
             if (!touchId.HasValue && touch.phase == TouchPhase.Began)
             {
                 touchId = touch.touchId;
-                BeginPointer(touch.startScreenPosition, button);
+                BeginPointer(touch.startScreenPosition, button, alternate);
             }
             if (touchId != touch.touchId)
                 continue;
@@ -136,20 +137,20 @@ internal sealed class RicochetInput
             if (touch.phase == TouchPhase.Canceled)
                 CancelPointer();
             else
-                UpdatePointer(touch.screenPosition, button, touch.phase == TouchPhase.Ended, true,
+                UpdatePointer(touch.screenPosition, button, alternate, touch.phase == TouchPhase.Ended, true,
                     (float)(touch.time - touch.startTime), ref sample);
             return;
         }
         CancelPointer();
     }
 
-    private void ReadMouse(Mouse mouse, Rect? button, ref Sample sample)
+    private void ReadMouse(Mouse mouse, Rect? button, Rect? alternate, ref Sample sample)
     {
         Vector2 position = mouse.position.ReadValue();
         if (mouse.leftButton.wasPressedThisFrame)
         {
             mouseDragging = true;
-            BeginPointer(position, button);
+            BeginPointer(position, button, alternate);
         }
         if (!mouseDragging)
             return;
@@ -158,23 +159,27 @@ internal sealed class RicochetInput
             CancelPointer();
             return;
         }
-        UpdatePointer(position, button, mouse.leftButton.wasReleasedThisFrame, false, 0f, ref sample);
+        UpdatePointer(position, button, alternate, mouse.leftButton.wasReleasedThisFrame, false, 0f, ref sample);
     }
 
-    private void BeginPointer(Vector2 position, Rect? button)
+    private void BeginPointer(Vector2 position, Rect? button, Rect? alternate)
     {
         anchor = position;
-        buttonPress = button.HasValue && button.Value.Contains(position);
+        buttonPress = button.HasValue && button.Value.Contains(position) ? 1 :
+            alternate.HasValue && alternate.Value.Contains(position) ? 2 : 0;
     }
 
-    private void UpdatePointer(Vector2 position, Rect? button, bool released, bool canFlick, float duration, ref Sample sample)
+    private void UpdatePointer(Vector2 position, Rect? button, Rect? alternate, bool released, bool canFlick, float duration, ref Sample sample)
     {
         Vector2 offset = position - anchor;
         float distance = offset.magnitude / Mathf.Max(1, Mathf.Min(Screen.width, Screen.height));
         if (button.HasValue)
         {
-            if (released && buttonPress && distance < 0.08f && button.Value.Contains(position))
-                sample.Confirm = true;
+            if (released && distance < 0.08f)
+            {
+                sample.Confirm |= buttonPress == 1 && button.Value.Contains(position);
+                sample.Alternate = buttonPress == 2 && alternate.HasValue && alternate.Value.Contains(position);
+            }
         }
         else if (released)
         {
@@ -193,6 +198,6 @@ internal sealed class RicochetInput
     {
         touchId = null;
         mouseDragging = false;
-        buttonPress = false;
+        buttonPress = 0;
     }
 }
